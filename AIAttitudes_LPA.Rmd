@@ -1,0 +1,1551 @@
+---
+title: "AI Comfort Profile Analysis"
+author: "Matthew Jones"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+
+library(tidyverse) 
+pacman::p_load(haven, survey, skimr, dplyr, sjlabelled, naniar)
+
+knitr::opts_chunk$set(echo = FALSE)
+options(tinytex.verbose = TRUE)
+```
+
+# 1. Data Wrangling
+
+```{r import, include=FALSE}
+full_data <- read_sav("daF3994_fin.sav")
+View(full_data)
+```
+
+
+```{r variables, echo=FALSE}
+data <- subset(full_data, select= c(fsd_id, k1, ika, k3, k4, k70, nuts2, k23, k32a, k32b, k32c, k32d, k34a, k34b, k46, k47, k48a, k48b, k57, k62, k58a, k58b, k58c, k58d, k58e, otospaino, analyysipaino))
+
+# Reorder opinion variables from low to high
+data$k23 <- 8 - data$k23
+data$k32a <- 6 - data$k32a
+data$k32b <- 6 - data$k32b
+data$k32c <- 6 - data$k32c
+data$k32d <- 6 - data$k32d
+data$k34a <- 6 - data$k34a
+data$k34b <- 6 - data$k34b
+data$k57 <- 6 - data$k57
+
+
+skim(data)
+```
+
+
+
+```{r label variables}
+# Add labels to study variables
+data$fsd_id <- set_label(data$fsd_id, label = "Observation ID")
+data$k1 <- set_label(data$k1, label = "Gender")
+data$ika <- set_label(data$ika, label = "Age")
+data$k3 <- set_label(data$k3, label = "Education (years)")
+data$k4 <- set_label(data$k4, label = "Education level")
+data$k70 <- set_label(data$k70, label = "Marital Status")
+data$nuts2 <- set_label(data$nuts2, label = "Region")
+data$k23 <- set_label(data$k23, label = "Internet use (level)")
+data$k32a <- set_label(data$k32a, label = "Ability level: Using internet")
+data$k32b <- set_label(data$k32b, label = "Ability level: Searching online")
+data$k32c <- set_label(data$k32c, label = "Ability level: Online privacy")
+data$k32d <- set_label(data$k32d, label = "Ability level: Learning new software")
+data$k34a <- set_label(data$k34a, label = "It is more comfortable meeting online")
+data$k34b <- set_label(data$k34b, label = "Without internet, I would feel lonely")
+data$k46 <- set_label(data$k46, label = "Political leaning")
+data$k47 <- set_label(data$k47, label = "Trust level: People in general")
+data$k48a <- set_label(data$k48a, label = "Trust level: Finnish parliament")
+data$k48b <- set_label(data$k48b, label = "Trust level: Finnish courts")
+data$k62 <- set_label(data$k62, label = "Social level: Self-assessed")
+data$k57 <- set_label(data$k57, label = "Worry that AI/Computer/Machine will take jobs")
+data$k58a <- set_label(data$k58a, label = "Comfort level: AI in medical procedure")
+data$k58b <- set_label(data$k58b, label = "Comfort level: AI self-driving cars")
+data$k58c <- set_label(data$k58c, label = "Comfort level: Human/AI uncertainty")
+data$k58d <- set_label(data$k58d, label = "Comfort level: Communication with AI")
+data$k58e <- set_label(data$k58e, label = "Comfort level: Reliability of AI information")
+data$otospaino <- set_label(data$otospaino, label = "Sample weight")
+data$analyysipaino <- set_label(data$analyysipaino, label = "Analysis weight")
+
+View(data)
+```
+
+```{r NA counts}
+na_counts <- sapply(data[, c("k58a", "k58b", "k58c", "k58d", "k58e")], function(x) sum(is.na(x)))
+print(na_counts)
+
+```
+```{r}
+missing_data <- data %>%
+  filter(is.na(k58a) | is.na(k58b) | is.na(k58c) | is.na(k58d) | is.na(k58e))
+data_test <- data %>% 
+  filter(if_all(c(k58a, k58b, k58c, k58d, k58e), ~ !is.na(.)))
+na_counts <- sapply(data_test[, c("k58a", "k58b", "k58c", "k58d", "k58e")], function(x) sum(is.na(x)))
+print(na_counts)
+```
+
+
+
+
+```{r}
+indicators <- c("k1", "ika", "k3", "k4", "k32a", "k32b", "k32c", "k32d", "k48a", "k57", "k58a", "k58b", "k58c", "k58d", "k58e")
+
+# Function to compare distribution in NA set to complete set
+compare_distributions <- function(complete_data, subset_data, indicators) {
+  results_df <- data.frame(Test_Variable = character(),
+                            Statistic = numeric(),
+                            P_value = numeric(),
+                            stringsAsFactors = FALSE)  # Create an empty data frame for results
+
+  for (indicator in indicators) {
+    # Check if the indicator exists in both datasets
+    if (indicator %in% colnames(complete_data) && indicator %in% colnames(subset_data)) {
+      # Perform the Mann-Whitney U Test
+      test_result <- wilcox.test(complete_data[[indicator]], subset_data[[indicator]], alternative = "two.sided")
+      
+      # Append the results to the data frame
+      results_df <- rbind(results_df, data.frame(Indicator = indicator,
+                                                  Statistic = test_result$statistic,
+                                                  P_value = test_result$p.value,
+                                                  stringsAsFactors = FALSE))
+      
+      # Print the results
+      cat("Mann-Whitney U Test for", indicator, ":\n")
+      cat("  Statistic:", test_result$statistic, "\n")
+      cat("  P-value:", test_result$p.value, "\n\n")
+    } else {
+      cat("Indicator", indicator, "not found in one of the datasets.\n\n")
+    }
+  }
+  
+  return(results_df)  # Return the results data frame
+}
+
+# Call the function and store results in a variable
+results_table <- compare_distributions(data, data_test, indicators)
+```
+
+
+```{r MCAR test}
+test_data <- subset(data, select = c(k58a, k58b, k58c, k58d, k58e))
+mcar_test(test_data)
+```
+
+
+```{r export dataset}
+write_sav(data_test, "AIdata.sav")
+```
+
+
+# 2. Estimate profiles
+
+
+```{r cran seed list}
+# Import seedlist from 
+seedlist <- read.table("seed_list.txt", sep='\t', header=FALSE)
+head(seedlist)
+
+library(dplyr)
+seedlist <- seedlist %>% 
+  rename(seeds = V1)
+head(seedlist)
+```
+
+
+```{r import new csv}
+library(readr)
+AIdata <- read_sav("AIdata.sav")
+```
+
+
+```{r profiles df}
+# Pre-allocate Result variables so that R does not re-copy the entire table to memory for every loop
+
+Profiles <- data.frame(
+  seed_used = numeric(10),
+  AHP_best = numeric(10)
+)
+```
+
+AHP(
+  fitindices,
+  relative_importance = c(AIC = 0.2323, AWE = 0.1129, BIC = 0.2525, CLC = 0.0922, KIC =
+    0.3101)
+)
+
+
+
+```{r AHP selection}
+
+library(tidyLPA)
+library(mclust)
+library(MplusAutomation)
+
+# Pre-allocate Result variables so that R does not re-copy the entire table to memory for every loop
+
+Profiles <- data.frame(
+  seed_used = numeric(1000),
+  AHP_best = numeric(1000)
+)
+
+# Run the Loop
+for (i in 1:1000) {
+  
+  # Set the seed for this specific iteration
+  current_seed <- seedlist$V1[i]
+  set.seed(current_seed)
+  
+  # --- EXPERIMENT CODE ---
+  
+  lpa_models_varying <- jitter(test_scale, amount = 0.0001) %>%
+  estimate_profiles(1:9, 
+                    variances = "varying", 
+                    covariances = "zero")
+
+  res_pro <- compare_solutions(lpa_models_varying)$AHP
+  
+  # Record results by name
+  Profiles$seed_used[i] <- current_seed
+  Profiles$AHP_best[i] <- res_pro
+}
+
+```
+
+
+```{r export profile eval}
+write_sav(Profiles, "AHPeval.sav")
+```
+
+```{r}
+Profile_eval <- read_sav("AHPeval.sav")
+```
+
+
+
+# 3. Latent Profile Assignment
+
+```{r Libraries}
+library(ggplot2)
+library(tidyr)
+library(tidyverse)
+library(tidyLPA)        # LPA with tidy syntax
+library(mclust)         # alternative model-based clustering
+library(nnet)           # multinomial regression
+library(broom)          # tidy model outputs
+library(ggplot2)
+library(patchwork)
+library(caret)
+library(kernlab)
+library(dplyr)
+```
+
+```{r Data import}
+Profiles1 <- read_sav("Profile_stab.sav")
+AIdata <- read_sav("AIdata.sav")
+seedlist <- read.table("seed_list.txt", sep='\t', header=FALSE)
+
+```
+
+```{r get profile assignments}
+library(dplyr)
+
+# Select test variables
+test_data <- AIdata %>%
+  dplyr::select (k58a, k58b, k58c, k58d, k58e)
+# Rename Variables for Readability
+test_data <- test_data %>% 
+  rename(`AI:Medical` = k58a,
+         `AI:Driving` = k58b,
+         `AI:Uncertainty` = k58c,
+         `AI:Communication` = k58d,
+         `AI:Reliability` = k58e)
+test_matrix <- as.matrix(test_data)
+# Set seed 
+test_seed <- seedlist$V1[42]
+set.seed(test_seed)
+# Run LPA
+lpa_model <- jitter(test_matrix, amount = 0.0001) %>%
+  estimate_profiles(4, 
+                  variances = "varying", 
+                  covariances = "zero")
+```
+
+
+Standard LPA visualization.
+
+
+```{r}
+Fig_lpa1 <- plot_profiles(lpa_model) +
+  theme_minimal() +
+  labs(title = "Latent Profiles of AI Comfort",
+       y = "Mean Response (0–10)",
+    caption = "Data from FSD3994 ISSP 2024: Digital Societies: Finnish Data")+
+  theme(
+    legend.position = "none" )
+Fig_lpa1
+```
+
+```{r}
+library(ggplot2)
+library(dplyr)
+ggsave(
+  filename = "Fig_lpa_profiles.png", 
+  plot = Fig_lpa1,
+  width = 16,           
+  height = 11,          
+  units = "cm",        
+  dpi = 300             
+)
+
+
+```
+
+
+
+
+
+```{r get profile assignments}
+# Extract profiles
+profile_data <- get_data(lpa_model)
+
+# Attach classes to data frame
+Comfort_profiles_raw <- bind_cols(test_data, Profile = as.factor(profile_data$Class))
+Comfort_profiles <- Comfort_profiles_raw %>%
+  mutate(Profile = recode(Profile, `1` = 4, `2` = 2, `4` = 1, `3` = 3))
+table( Comfort_profiles_raw$Profile)
+table( Comfort_profiles$Profile)
+```
+
+
+
+```{r}
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+
+# Calculate the mean profile scores for AI variables
+profile_means <- Comfort_profiles %>%
+  group_by(Profile) %>%
+  summarise(across(1:5, mean, na.rm = TRUE)) %>%
+  pivot_longer(cols = -Profile, names_to = "Variable", values_to = "Mean")
+
+# Preview the restructured data
+print(profile_means)
+```
+
+
+```{r}
+
+profile_means$Profile <- as.factor(profile_means$Profile)
+
+Fig_lpa2 <- ggplot(profile_means, aes(x = Variable, y = Mean, group = Profile, color = Profile)) +
+  # Add lines connecting the means for each profile
+  geom_line(aes(linetype = Profile), size = 1) +
+  # Add distinct points on top of the lines
+  geom_point(aes(shape = Profile), size = 3) +
+  # Set the y-axis boundaries to match original 0-10 Likert scale
+  scale_y_continuous(limits = c(0, 10), breaks = 0:10) +
+  theme_minimal() +
+  labs(
+    title = "Latent Profiles of AI Comfort",
+    subtitle = "Profiles relabeled according to mean comfort scores",
+    x = "AI Comfort Indicators",
+    y = "Mean Score (0-10 Scale)",
+    caption = "Data from FSD3994 ISSP 2024: Digital Societies: Finnish Data"
+    ) +
+  scale_color_manual(values = paletteer::paletteer_d("nbapalettes::knicks_holiday", n = 4))+
+  theme(
+    legend.position = "bottom",
+    panel.grid.minor = element_blank(),
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+Fig_lpa2
+```
+```{r}
+library(ggplot2)
+library(dplyr)
+ggsave(
+  filename = "Fig_lpa_means.png", 
+  plot = Fig_lpa2,
+  width = 16,           
+  height = 11,         
+  units = "cm",         
+  dpi = 300             
+)
+```
+
+
+
+```{r}
+Viewdata <- Comfort_profiles %>%
+  pivot_longer(starts_with("AI:"), names_to = "item", values_to = "value")
+```
+
+
+```{r}
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(ggdist)
+
+# 1. Reshape data from wide to long format
+df_long <- Comfort_profiles %>%
+  pivot_longer(
+    cols = 1:5, # Selects  r 5 comfort variable columns
+    names_to = "Variable", 
+    values_to = "Score"
+  ) %>%
+  mutate(Profile = as.factor(Profile)) # Ensures Profile is treated as a category
+
+# 2. Create the Half-Eye Plot
+Fig_lpa3 <- ggplot(df_long, aes(x = Score, y = Variable, fill = Profile, color = Profile)) +
+  # Draw the half-eye densities and intervals
+  stat_halfeye(
+    geom = "slabinterval",
+    adjust = 0.5,          # Adjusts smoothness; lower values show the 0/1 spikes better
+    width = 0.6,           # Height/width of the density curves
+    .width = c(.66, .95),  # Displays 66% and 95% intervals
+    interval_size = 2      # Thickness of the interval lines
+  ) +
+  # Separate the plots by Profile to clearly see the separation
+  facet_wrap(~ Profile, ncol = 4) + 
+  # Formatting axes and scales
+  scale_x_continuous(limits = c(0, 10), breaks = 0:10) +
+  
+  theme_minimal() +
+  labs(
+    title = "AI Comfort Distributions Across Latent Profiles",
+    subtitle = "Half-eye densities showing profile means and separation",
+    x = "Comfort Score (0 - 10)",
+    y = "AI Comfort Variables",
+    fill = "Latent Profile",
+    caption = "Data from FSD3994 ISSP 2024: Digital Societies: Finnish Data"
+  ) +
+  scale_color_manual(values = paletteer::paletteer_d("nbapalettes::knicks_holiday", n = 4))+
+  theme(
+    panel.spacing = unit(1.5, "lines"), # Adds breathing room between facets
+    strip.text = element_text(face = "bold"), # Bolds the profile headers
+    legend.position = "none" # Disables legend since facets label the profiles
+  )
+
+Fig_lpa3
+```
+
+```{r}
+library(ggplot2)
+library(dplyr)
+ggsave(
+  filename = "Fig_lpa_sep.png", 
+  plot = Fig_lpa3,
+  width = 16,           
+  height = 11,         
+  units = "cm",         
+  dpi = 300             
+)
+```
+
+
+
+
+```{r}
+AIProfiled <- bind_cols(AIdata, Profile = as.factor(Comfort_profiles$Profile))
+```
+
+```{r export dataset}
+write_sav(AIProfiled, "ComfortProfiles.sav")
+```
+
+
+
+
+# 4. LPA Stability Test
+
+```{r}
+library(readr)
+seedlist <- read.table("seed_list.txt", sep='\t', header=FALSE)
+head(seedlist)
+
+AIdata <- read_sav("AIdata.sav")
+
+```
+
+
+```{r results df}
+# Pre-allocate Result variables so that R does not re-copy the entire table to memory for every loop
+
+Results <- data.frame(
+  seed_used = numeric(1000),
+  BIC = numeric(1000),
+  AIC = numeric(1000),
+  AWE = numeric(1000),
+  CLC = numeric(1000),
+  KIC = numeric(1000),
+  Entropy = numeric(1000),
+  Class1_size = numeric(1000),
+  Class2_size = numeric(1000),
+  Class3_size = numeric(1000),
+  Class4_size = numeric(1000),
+  Class1_mean_k58a = numeric(1000),
+  Class2_mean_k58a = numeric(1000),
+  Class3_mean_k58a = numeric(1000),
+  Class4_mean_k58a = numeric(1000),
+  Class1_mean_k58b = numeric(1000),
+  Class2_mean_k58b = numeric(1000),
+  Class3_mean_k58b = numeric(1000),
+  Class4_mean_k58b = numeric(1000),
+  Class1_mean_k58c = numeric(1000),
+  Class2_mean_k58c = numeric(1000),
+  Class3_mean_k58c = numeric(1000),
+  Class4_mean_k58c = numeric(1000),
+  Class1_mean_k58d = numeric(1000),
+  Class2_mean_k58d = numeric(1000),
+  Class3_mean_k58d = numeric(1000),
+  Class4_mean_k58d = numeric(1000),
+  Class1_mean_k58e = numeric(1000),
+  Class2_mean_k58e = numeric(1000),
+  Class3_mean_k58e = numeric(1000),
+  Class4_mean_k58e = numeric(1000)
+)
+```
+
+
+```{r LPA stability test}
+
+library(tidyr)
+library(dplyr)
+library(tidyLPA)
+library(mclust)
+library(MplusAutomation)
+
+
+test_data <- AIdata %>%
+  dplyr::select(k58a, k58b, k58c, k58d, k58e)
+test_scale <- scale(test_data)
+
+test_matrix <- as.matrix(test_data)
+
+  
+for (i in 1:1000) {
+  
+  # Set the seed for the specific iteration
+  current_seed <- seedlist$V1[i]
+  set.seed(current_seed)
+  
+  # --- EXPERIMENT CODE ---
+  lpa_model <- jitter(test_matrix, amount = 0.0001) %>%
+    estimate_profiles(4, 
+                    variances = "varying", 
+                    covariances = "zero")
+
+  classified_data <- get_data(lpa_model)
+  fit_metrics <- get_fit(lpa_model)
+  temp_data <- bind_cols(test_data, Class = classified_data$Class)
+  
+  #Reorder Class numbers by size (Largest = Class 1, Smallest = Class 4)
+  temp_data <- temp_data %>%
+    mutate(
+      Class = as.integer(forcats::fct_infreq(as.character(Class)))
+    )
+  
+  temporary <- temp_data %>%
+    group_by(Class) %>%
+    summarise(
+      class_size = n(),
+      across(k58a:k58e, ~ mean(.x, na.rm = TRUE), .names = "mean_{.col}"),
+      .groups = "drop"
+    ) %>%
+    pivot_wider(
+      names_from = Class,
+      values_from = c(class_size, starts_with("mean_")),
+      names_glue = "Class{Class}_{.value}"
+    ) 
+  
+    Results$seed_used[i] <- current_seed
+    Results$BIC[i] <- fit_metrics$BIC
+    Results$AIC[i] <- fit_metrics$AIC
+    Results$AWE[i] <- fit_metrics$AWE
+    Results$CLC[i] <- fit_metrics$CLC
+    Results$KIC[i] <- fit_metrics$KIC
+    Results$Entropy[i] <- fit_metrics$Entropy
+    Results$Class1_size[i] <- temporary$Class1_class_size
+    Results$Class2_size[i] <- temporary$Class2_class_size
+    Results$Class3_size[i] <- temporary$Class3_class_size
+    Results$Class4_size[i] <- temporary$Class4_class_size
+    Results$Class1_mean_k58a[i] <- temporary$Class1_mean_k58a
+    Results$Class2_mean_k58a[i] <- temporary$Class2_mean_k58a
+    Results$Class3_mean_k58a[i] <- temporary$Class3_mean_k58a
+    Results$Class4_mean_k58a[i] <- temporary$Class4_mean_k58a
+    Results$Class1_mean_k58b[i] <- temporary$Class1_mean_k58b
+    Results$Class2_mean_k58b[i] <- temporary$Class2_mean_k58b
+    Results$Class3_mean_k58b[i] <- temporary$Class3_mean_k58b
+    Results$Class4_mean_k58b[i] <- temporary$Class4_mean_k58b
+    Results$Class1_mean_k58c[i] <- temporary$Class1_mean_k58c
+    Results$Class2_mean_k58c[i] <- temporary$Class2_mean_k58c
+    Results$Class3_mean_k58c[i] <- temporary$Class3_mean_k58c
+    Results$Class4_mean_k58c[i] <- temporary$Class4_mean_k58c
+    Results$Class1_mean_k58d[i] <- temporary$Class1_mean_k58d
+    Results$Class2_mean_k58d[i] <- temporary$Class2_mean_k58d
+    Results$Class3_mean_k58d[i] <- temporary$Class3_mean_k58d
+    Results$Class4_mean_k58d[i] <- temporary$Class4_mean_k58d
+    Results$Class1_mean_k58e[i] <- temporary$Class1_mean_k58e
+    Results$Class2_mean_k58e[i] <- temporary$Class2_mean_k58e
+    Results$Class3_mean_k58e[i] <- temporary$Class3_mean_k58e
+    Results$Class4_mean_k58e[i] <- temporary$Class4_mean_k58e
+  
+}
+
+```
+
+
+```{r export stability eval}
+write_sav(Results, "Profile_stab.sav")
+
+```
+
+```{r}
+LPAstab <- read_sav("Profile_stab.sav")
+view(LPAstab)
+```
+
+```{r}
+# Long format for variable means
+Means_long <- LPAstab %>%
+  dplyr::select(seed_used, starts_with("Class")) %>%
+  dplyr::select(-ends_with("_size")) %>%
+  pivot_longer(
+    cols = -seed_used,
+    names_to = c("Class", "Variable"),
+    names_pattern = "Class(\\d+)_mean_(.*)",
+    values_to = "Mean_Value"
+  )
+
+```
+
+```{r}
+# Plot: Class Variable Means Stability
+fig_means_stab <- ggplot(Means_long, aes(x = Variable, y = Mean_Value, color = Class)) +
+  geom_violin(alpha = 0.5, position = position_dodge(0.8)) +
+  geom_boxplot(width = 0.2, position = position_dodge(0.8), outlier.alpha = 0.1) +
+  facet_wrap(~Class, labeller = label_both) +
+  theme_minimal() +
+  labs(
+    title = "Stability of Profile-Specific Variable Means Across 1000 Seeds",
+    x = "Variables", 
+    y = "Estimated Mean Value",
+    caption = "Data from FSD3994 ISSP 2024: Digital Societies: Finnish Data"
+  ) +
+  scale_color_manual(values = paletteer::paletteer_d("nbapalettes::knicks_holiday", n = 4))
+fig_means_stab
+```
+
+
+```{r}
+library(ggplot2)
+library(dplyr)
+ggsave(
+  filename = "Fig_means_stab.png", 
+  plot = fig_means_stab,
+  width = 16,           
+  height = 11,         
+  units = "cm",         
+  dpi = 300             
+)
+
+```
+
+
+```{r}
+# Long format for class sizes
+Sizes_long <- LPAstab %>%
+  dplyr::select(seed_used, ends_with("_size")) %>%
+  pivot_longer(
+    cols = -seed_used,
+    names_to = "Class",
+    names_pattern = "Class(\\d+)_size",
+    values_to = "Class_Size"
+  )
+```
+
+```{r}
+# Plot: Class Size Stability
+fig_size_stab <- ggplot(Sizes_long, aes(x = Class, y = Class_Size, color = Class)) +
+  geom_boxplot(outlier.alpha = 0.3, width = 0.5) +
+  geom_jitter(width = 0.1, alpha = 0.05) +
+  theme_minimal() +
+  labs(
+    title = "Stability of Profile Sample Sizes Across 1000 Seeds",
+    x = "Latent Profile", 
+    y = "Number of Participants / Profile Size",
+    caption = "Data from FSD3994 ISSP 2024: Digital Societies: Finnish Data"
+  ) +
+  scale_color_manual(values = paletteer::paletteer_d("nbapalettes::knicks_holiday", n = 4))
+fig_size_stab
+```
+
+
+```{r}
+library(ggplot2)
+library(dplyr)
+ggsave(
+  filename = "Fig_size_stab.png", 
+  plot = fig_size_stab,
+  width = 16,           
+  height = 11,         
+  units = "cm",         
+  dpi = 300             
+)
+
+```
+
+
+
+```{r}
+library(tidyverse)
+
+Stability_Stats <- Means_long %>%
+  group_by(Class, Variable) %>%
+  summarise(
+    Mean_Est   = mean(Mean_Value),
+    SD_Est     = sd(Mean_Value),
+    
+    # Use Median Absolute Deviation as a scale-free substitute for CV
+    MAD_Est    = mad(Mean_Value), 
+    
+    # Calculate exact 95% bounds of the 1000 simulations
+    P2.5       = quantile(Mean_Value, 0.025),
+    P97.5      = quantile(Mean_Value, 0.975),
+    Width_95   = P97.5 - P2.5,
+    
+    # Conditional CV calculation to prevent infinity/division errors
+    Safe_CV    = if_else(abs(Mean_Est) > 0.01, SD_Est / abs(Mean_Est), NA_real_),
+    
+    .groups  = "drop"
+  )
+
+print(Stability_Stats)
+
+```
+
+
+# 5. Covariate analysis
+
+
+```{r Data import}
+
+AIProfiled <- read_sav("ComfortProfiles.sav")
+seedlist <- read.table("seed_list.txt", sep='\t', header=FALSE)
+```
+
+```{r Prepare data}
+# Select the indicators
+
+Indicators <- AIProfiled %>% dplyr::select (Profile, k32a, k32b, k32c, k32d, k48a, k57, ika, k1, k4)
+na_counts <- sapply(Indicators[, c("k32a", "k32b", "k32c", "k32d", "k48a", "k57", "ika", "k1", "k4")], function(x) sum(is.na(x)))
+print(na_counts)
+
+Indicators <- drop_na(Indicators)
+```
+
+
+```{r}
+ind_plot <- Indicators %>% 
+  rename(`Efficacy: Usage` = k32a,
+         `Efficacy: Search` = k32b,
+         `Efficacy: Privacy` = k32c,
+         `Efficacy: Learning` = k32d,
+         `Trust: Parliament` = k48a,
+         `AI threat: Jobs` = k57,
+         `Age` = ika,
+         `Gender` = k1,
+         `Education Level` = k4
+         )
+
+```
+
+
+```{r}
+ind_scale <- ind_plot[,-1]
+ind_scale <- scale(ind_scale)
+ind_scale <- bind_cols(ind_scale, Profile=ind_plot$Profile)
+```
+
+
+```{r}
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+
+# Calculate the relative mean profile scores for covariates
+cov_means <- ind_scale %>%
+  group_by(Profile) %>%
+  summarise(across(1:9, mean, na.rm = TRUE)) %>%
+  pivot_longer(cols = -Profile, names_to = "Variable", values_to = "Mean")
+
+# Preview the restructured data
+print(cov_means)
+cov_means$Profile <- as.factor(cov_means$Profile)
+```
+
+
+
+
+
+```{r}
+
+
+
+fig_cov_means <- ggplot(cov_means, aes(x = Variable, y = Mean, group = Profile, color = Profile)) +
+  # Add lines connecting the means for each profile
+  geom_line(aes(linetype = Profile), size = 1) +
+  # Add distinct points on top of the lines
+  geom_point(aes(shape = Profile), size = 3) +
+  # Set the y-axis boundaries to match original 0-10 Likert scale
+  scale_y_continuous(limits = c(2, -2)) +
+  theme_minimal() +
+  labs(
+    title = "Covariate Relative Means",
+    subtitle = "Variables scaled to have a mean of 0 and SD of 1",
+    x = "Covariate",
+    y = "Relative Scores",
+    caption = "Data from FSD3994 ISSP 2024: Digital Societies: Finnish Data"
+    ) +
+  scale_color_manual(values = paletteer::paletteer_d("nbapalettes::knicks_holiday", n = 4))+
+  theme(
+    legend.position = "bottom",
+    panel.grid.minor = element_blank(),
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+fig_cov_means
+```
+
+
+
+```{r}
+library(ggplot2)
+library(dplyr)
+ggsave(
+  filename = "Fig_cov_means.png", 
+  plot = fig_cov_means,
+  width = 16,           
+  height = 11,         
+  units = "cm",         
+  dpi = 300             
+)
+
+```
+
+
+
+
+## 5.1 Ordinal regression model
+
+### 5.1.0 Train/test data preparation
+
+```{r Prepare data}
+
+Indicators <- Indicators %>% mutate(Profile = as.factor(Profile))
+Indicators <- Indicators %>% mutate(k1 = as.numeric(k1))
+Indicators <- Indicators %>% mutate(k4 = as.numeric(k4))
+
+# Set seed 
+test_seed <- seedlist$V1[42]
+set.seed(test_seed)
+
+# Partition train test split
+trainIndex <- createDataPartition(Indicators$Profile, p = .6, 
+                                  list = FALSE, 
+                                  times = 1)
+
+dataTrain <- Indicators[ trainIndex,]
+dataTest  <- Indicators[-trainIndex,]
+
+## Check distributions
+
+table( dataTrain$Profile)
+table( dataTest$Profile)
+
+
+```
+
+
+
+
+```{r}
+library(recipes)
+library(nnet)
+library(themis)
+library(caret)
+
+
+
+# 1. Create the recipe blueprint using  r training partition
+scaling_recipe <- recipe(Profile ~ k32a + k32b + k32c + k32d + k48a + k57 + ika + k1 + k4, 
+                          data = dataTrain) %>%
+  # Convert non-numeric categorical predictors 
+  step_dummy(all_nominal_predictors()) %>% 
+  # Scale all numeric predictors to exactly [0, 1]
+  step_range(all_numeric_predictors(), min = 0, max = 1) %>%
+  # balance the classes in the training data
+  step_smote(Profile) 
+
+# 2. "Fit" the scaler parameters using ONLY dataTrain
+# This memorizes the min and max from the training set
+prepared_recipe <- prep(scaling_recipe, training = dataTrain)
+
+# 3. Transform both datasets using the dataTrain parameters
+# This guarantees dataTest is scaled by the exact same amounts as dataTrain
+scaled_train <- bake(prepared_recipe, new_data = dataTrain)
+scaled_test  <- bake(prepared_recipe, new_data = dataTest)
+
+head(scaled_train)
+head(scaled_test)
+
+```
+
+```{r}
+write_sav(scaled_train, "Trainscale.sav")
+write_sav(scaled_test, "Testscale.sav")
+```
+
+### 5.1.1 Model 1: Threat
+
+```{r Import data sets}
+scaled_train <- read_sav("Trainscale.sav")
+scaled_test <- read_sav("Testscale.sav")
+```
+
+```{r}
+library(MASS)
+library(caret)
+
+
+scaled_train$Profile <- factor(scaled_train$Profile, 
+                          levels = c(1,2,3,4), 
+                          ordered = TRUE)
+
+scaled_test$Profile  <- factor(scaled_test$Profile, 
+                          levels = c(1,2,3,4), 
+                          ordered = TRUE)
+
+# 2. Fit the Ordinal Logistic Regression Model (using scaled variables)
+# Use Hess = TRUE 
+ord_model1 <- polr(Profile ~ k57, 
+                  data = scaled_train, Hess = TRUE)
+
+# 3. Predict the hard classes on test set
+ord_preds1 <- predict(ord_model1, newdata = scaled_test, type = "class")
+
+# 4. Evaluate with confusion matrix
+cm_ordinal1 <- confusionMatrix(data = ord_preds1, reference = scaled_test$Profile)
+print(cm_ordinal1)
+
+```
+
+
+```{r}
+model_summary <- summary(ord_model)
+all_coefficients <- model_summary$coefficients
+p_values <- pnorm(abs(all_coefficients[, "t value"]), lower.tail = FALSE) * 2
+final_table <- cbind(all_coefficients, "p value" = round(p_values, 5))
+print(final_table)
+```
+```{r}
+library(broom)
+model_stats <- tidy(ord_model, conf.int = TRUE, exponentiate = FALSE)
+
+# 2. View the resulting table
+print(model_stats)
+```
+
+
+
+
+### 5.1.2 Model 2: Threat + Trust
+
+```{r Import data sets}
+scaled_train <- read_sav("Trainscale.sav")
+scaled_test <- read_sav("Testscale.sav")
+```
+
+
+
+```{r}
+library(MASS)
+library(caret)
+
+
+scaled_train$Profile <- factor(scaled_train$Profile, 
+                          levels = c(1,2,3,4), 
+                          ordered = TRUE)
+
+scaled_test$Profile  <- factor(scaled_test$Profile, 
+                          levels = c(1,2,3,4), 
+                          ordered = TRUE)
+
+# 2. Fit the Ordinal Logistic Regression Model (using scaled variables)
+# Use Hess = TRUE 
+ord_model <- polr(Profile ~ k48a + k57, 
+                  data = scaled_train, Hess = TRUE)
+
+# 3. Predict the hard classes on test set
+ord_preds <- predict(ord_model, newdata = scaled_test, type = "class")
+
+# 4. Evaluate with confusion matrix
+cm_ordinal <- confusionMatrix(data = ord_preds, reference = scaled_test$Profile)
+print(cm_ordinal)
+
+```
+
+
+```{r}
+model_summary <- summary(ord_model)
+all_coefficients <- model_summary$coefficients
+p_values <- pnorm(abs(all_coefficients[, "t value"]), lower.tail = FALSE) * 2
+final_table <- cbind(all_coefficients, "p value" = round(p_values, 5))
+print(final_table)
+```
+```{r}
+library(broom)
+model_stats <- tidy(ord_model, conf.int = TRUE, exponentiate = FALSE)
+
+# 2. View the resulting table
+print(model_stats)
+```
+
+
+
+### 5.1.3 Model 3: Threat + Trust + Efficacy
+
+
+```{r Import data sets}
+scaled_train <- read_sav("Trainscale.sav")
+scaled_test <- read_sav("Testscale.sav")
+```
+
+
+```{r}
+library(MASS)
+library(caret)
+
+
+scaled_train$Profile <- factor(scaled_train$Profile, 
+                          levels = c(1,2,3,4), 
+                          ordered = TRUE)
+
+scaled_test$Profile  <- factor(scaled_test$Profile, 
+                          levels = c(1,2,3,4), 
+                          ordered = TRUE)
+
+# 2. Fit the Ordinal Logistic Regression Model (using scaled variables)
+# Use Hess = TRUE 
+ord_model <- polr(Profile ~ k32a + k32b + k32c + k32d + k48a + k57, 
+                  data = scaled_train, Hess = TRUE)
+
+# 3. Predict the hard classes on test set
+ord_preds <- predict(ord_model, newdata = scaled_test, type = "class")
+
+# 4. Evaluate with confusion matrix
+cm_ordinal <- confusionMatrix(data = ord_preds, reference = scaled_test$Profile)
+print(cm_ordinal)
+
+```
+
+
+```{r}
+model_summary <- summary(ord_model)
+all_coefficients <- model_summary$coefficients
+p_values <- pnorm(abs(all_coefficients[, "t value"]), lower.tail = FALSE) * 2
+final_table <- cbind(all_coefficients, "p value" = round(p_values, 5))
+print(final_table)
+```
+```{r}
+library(broom)
+model_stats <- tidy(ord_model, conf.int = TRUE, exponentiate = FALSE)
+
+# 2. View the resulting table
+print(model_stats)
+```
+
+
+
+### 5.1.4 Model 4: Threat + Trust + Efficacy + Demographics
+
+
+```{r Import data sets}
+scaled_train <- read_sav("Trainscale.sav")
+scaled_test <- read_sav("Testscale.sav")
+```
+
+
+```{r}
+library(MASS)
+library(caret)
+
+
+scaled_train$Profile <- factor(scaled_train$Profile, 
+                          levels = c(1,2,3,4), 
+                          ordered = TRUE)
+
+scaled_test$Profile  <- factor(scaled_test$Profile, 
+                          levels = c(1,2,3,4), 
+                          ordered = TRUE)
+
+# 2. Fit the Ordinal Logistic Regression Model (using scaled variables)
+# Use Hess = TRUE 
+ord_model <- polr(Profile ~ k32a + k32b + k32c + k32d + k48a + k57 + ika + k1 + k4, 
+                  data = scaled_train, Hess = TRUE)
+
+# 3. Predict the hard classes on test set
+ord_preds <- predict(ord_model, newdata = scaled_test, type = "class")
+
+# 4. Evaluate with confusion matrix
+cm_ordinal <- confusionMatrix(data = ord_preds, reference = scaled_test$Profile)
+print(cm_ordinal)
+
+```
+
+
+```{r}
+model_summary <- summary(ord_model)
+all_coefficients <- model_summary$coefficients
+p_values <- pnorm(abs(all_coefficients[, "t value"]), lower.tail = FALSE) * 2
+final_table <- cbind(all_coefficients, "p value" = round(p_values, 5))
+print(final_table)
+write.csv(final_table, "OLR_table4.csv")
+```
+```{r}
+library(broom)
+model_stats <- tidy(ord_model, conf.int = TRUE, exponentiate = FALSE)
+
+# 2. View the resulting table
+print(model_stats)
+```
+
+
+### 5.1.5 Model 5: Threat + Trust + Demographics
+
+```{r Import data sets}
+scaled_train <- read_sav("Trainscale.sav")
+scaled_test <- read_sav("Testscale.sav")
+```
+
+
+
+```{r}
+library(MASS)
+library(caret)
+
+
+scaled_train$Profile <- factor(scaled_train$Profile, 
+                          levels = c(1,2,3,4), 
+                          ordered = TRUE)
+
+scaled_test$Profile  <- factor(scaled_test$Profile, 
+                          levels = c(1,2,3,4), 
+                          ordered = TRUE)
+
+# 2. Fit the Ordinal Logistic Regression Model (using scaled variables)
+# Use Hess = TRUE 
+ord_model <- polr(Profile ~ k48a + k57 + ika + k1 + k4, 
+                  data = scaled_train, Hess = TRUE)
+
+# 3. Predict the hard classes on test set
+ord_preds <- predict(ord_model, newdata = scaled_test, type = "class")
+
+# 4. Evaluate with confusion matrix
+cm_ordinal <- confusionMatrix(data = ord_preds, reference = scaled_test$Profile)
+print(cm_ordinal)
+
+```
+
+
+```{r}
+model_summary <- summary(ord_model)
+all_coefficients <- model_summary$coefficients
+p_values <- pnorm(abs(all_coefficients[, "t value"]), lower.tail = FALSE) * 2
+final_table <- cbind(all_coefficients, "p value" = round(p_values, 5))
+print(final_table)
+```
+```{r}
+library(broom)
+model_stats <- tidy(ord_model, conf.int = TRUE, exponentiate = FALSE)
+
+# 2. View the resulting table
+print(model_stats)
+```
+
+
+
+
+
+
+
+
+
+
+
+## 5.2 Stability Test 
+
+```{r results df}
+# Pre-allocate Result variables so that R does not re-copy the entire table to memory for every loop
+
+OLRResults <- data.frame(
+  seed_used = numeric(1000),
+  coeff_k32a = numeric(1000),
+  coeff_k32b = numeric(1000),
+  coeff_k32c = numeric(1000),
+  coeff_k32d = numeric(1000),
+  coeff_k48a = numeric(1000),
+  coeff_k57 = numeric(1000),
+  coeff_ika = numeric(1000),
+  coeff_k1 = numeric(1000),
+  coeff_k4 = numeric(1000),
+  coeff_1to2 = numeric(1000),
+  coeff_2to3 = numeric(1000),
+  coeff_3to4 = numeric(1000),
+  p_k32a = numeric(1000),
+  p_k32b = numeric(1000),
+  p_k32c = numeric(1000),
+  p_k32d = numeric(1000),
+  p_k48a = numeric(1000),
+  p_k57 = numeric(1000),
+  p_ika = numeric(1000),
+  p_k1 = numeric(1000),
+  p_k4 = numeric(1000),
+  p_1to2 = numeric(1000),
+  p_2to3 = numeric(1000),
+  p_3to4 = numeric(1000),
+  acc = numeric(1000),
+  nir = numeric(1000),
+  diff = numeric(1000),
+  p_acc = numeric(1000),
+  p_bias = numeric(1000)  
+)
+```
+
+```{r Prepare data 1}
+library(recipes)
+library(nnet)
+library(themis)
+library(caret)
+library(MASS)
+library(caret)
+library(dplyr)
+
+# i. Import data
+AIProfiled <- read_sav("ComfortProfiles.sav")
+seedlist <- read.table("seed_list.txt", sep='\t', header=FALSE)
+
+# ii. Prepare data
+Indicators <- AIProfiled %>% dplyr::select (Profile, k32a, k32b, k32c, k32d, k48a, k57, ika, k1, k4)
+Indicators_mod <- drop_na(Indicators)
+Indicators_mod <- Indicators_mod %>% mutate(Profile = as.factor(Profile))
+Indicators_mod <- Indicators_mod %>% mutate(k1 = as.numeric(k1))
+Indicators_mod <- Indicators_mod %>% mutate(k4 = as.numeric(k4))
+
+for (i in 1:1000) {
+  
+  # Set the seed for the specific iteration
+  current_seed <- seedlist$V1[i]
+  set.seed(current_seed)
+
+  # Partition train test split
+  trainIndex <- createDataPartition(Indicators_mod$Profile, p = .6, 
+                                    list = FALSE, 
+                                    times = 1)
+  
+  dataTrain <- Indicators_mod[ trainIndex,]
+  dataTest  <- Indicators_mod[-trainIndex,]
+  
+  # 1. Create the recipe blueprint using training partition
+  scaling_recipe <- recipe(Profile ~ k32a + k32b + k32c + k32d + k48a + k57 + ika + k1 + k4, 
+                            data = dataTrain) %>%
+    # Convert non-numeric categorical predictors 
+    step_dummy(all_nominal_predictors()) %>% 
+    # Scale all numeric predictors to exactly [0, 1]
+    step_range(all_numeric_predictors(), min = 0, max = 1) %>%
+    # balance the classes in the training data
+    step_smote(Profile) 
+  
+  
+  # 2. "Fit" the scalar parameters using ONLY dataTrain
+  prepared_recipe <- prep(scaling_recipe, training = dataTrain)
+  
+  # 3. Transform both datasets using the dataTrain parameters
+  # This guarantees dataTest is scaled by the exact same amounts as dataTrain
+  scaled_train <- bake(prepared_recipe, new_data = dataTrain)
+  scaled_test  <- bake(prepared_recipe, new_data = dataTest)
+  
+  
+  # Ensure that factor is ordered by mean comfort level
+  scaled_train$Profile <- factor(scaled_train$Profile, 
+                            levels = c(1, 2, 3, 4), 
+                            ordered = TRUE)
+  
+  scaled_test$Profile  <- factor(scaled_test$Profile, 
+                            levels = c(1, 2, 3, 4), 
+                            ordered = TRUE)
+  
+  # 2. Fit the Ordinal Logistic Regression Model 
+  ord_model <- polr(Profile ~ k32a + k32b + k32c + k32d + k48a + k57 + ika + k1 + k4, 
+                    data = scaled_train, Hess = TRUE)
+  
+  # 3. Predict the hard classes on test set
+  ord_preds <- predict(ord_model, newdata = scaled_test, type = "class")
+  
+  # 4. Evaluate with confusion matrix
+  cm_ordinal <- confusionMatrix(data = ord_preds, reference = scaled_test$Profile)
+  
+  
+  model_summary <- summary(ord_model)
+  all_coefficients <- model_summary$coefficients
+  p_values <- pnorm(abs(all_coefficients[, "t value"]), lower.tail = FALSE) * 2
+  final_table <- cbind(all_coefficients, "p value" = round(p_values, 5))
+
+  OLRResults$seed_used[i] <- current_seed
+  OLRResults$coeff_k32a[i] <- final_table["k32a", "Value"]
+  OLRResults$coeff_k32b[i] <- final_table["k32b", "Value"]
+  OLRResults$coeff_k32c[i] <- final_table["k32c", "Value"]
+  OLRResults$coeff_k32d[i] <- final_table["k32d", "Value"]
+  OLRResults$coeff_k48a[i] <- final_table["k48a", "Value"]
+  OLRResults$coeff_k57[i] <- final_table["k57", "Value"]
+  OLRResults$coeff_ika[i] <- final_table["ika", "Value"]
+  OLRResults$coeff_k1[i] <- final_table["k1", "Value"]
+  OLRResults$coeff_k4[i] <- final_table["k4", "Value"]
+  OLRResults$coeff_1to2[i] <- final_table["1|2", "Value"]
+  OLRResults$coeff_2to3[i] <- final_table["2|3", "Value"]
+  OLRResults$coeff_3to4[i] <- final_table["3|4", "Value"]
+  OLRResults$p_k32a[i] <- final_table["k32a", "p value"]
+  OLRResults$p_k32b[i] <- final_table["k32b", "p value"]
+  OLRResults$p_k32c[i] <- final_table["k32c", "p value"]
+  OLRResults$p_k32d[i] <- final_table["k32d", "p value"]
+  OLRResults$p_k48a[i] <- final_table["k48a", "p value"]
+  OLRResults$p_k57[i] <- final_table["k57", "p value"]
+  OLRResults$p_ika[i] <- final_table["ika", "p value"]
+  OLRResults$p_k1[i] <- final_table["k1", "p value"]
+  OLRResults$p_k4[i] <- final_table["k4", "p value"]
+  OLRResults$p_1to2[i] <- final_table["1|2", "p value"]
+  OLRResults$p_2to3[i] <- final_table["2|3", "p value"]
+  OLRResults$p_3to4[i] <- final_table["3|4", "p value"]
+  OLRResults$acc[i] <- cm_ordinal$overall["Accuracy"]
+  OLRResults$nir[i] <- cm_ordinal$overall["AccuracyNull"]
+  OLRResults$diff[i] <- OLRResults$acc[i] - OLRResults$nir[i]
+  OLRResults$p_acc[i] <- cm_ordinal$overall["AccuracyPValue"]
+  OLRResults$p_bias[i] <- cm_ordinal$overall["McnemarPValue"]
+}
+```
+
+
+
+```{r export dataset}
+write_sav(OLRResults, "OLRResults.sav")
+```
+
+
+## 5.3 Results
+
+
+```{r}
+OLRResults <- read_sav("OLRResults.sav")
+```
+
+
+```{r}
+# 1. Calculate means and standard deviations for all columns
+means <- sapply(OLRResults, mean, na.rm = TRUE)
+sds   <- sapply(OLRResults, sd, na.rm = TRUE)
+mins <- sapply(OLRResults, min, na.rm = TRUE)
+maxes   <- sapply(OLRResults, max, na.rm = TRUE)
+
+# 2. Combine them into dataframe2
+Stat_OLR <- data.frame(
+  Variable = names(OLRResults),
+  Mean = means,
+  SD = sds,
+  Min = mins,
+  Max = maxes,
+  row.names = NULL
+)
+view(Stat_OLR)
+```
+
+
+
+```{r OLR Coefficients}
+#  Isolate mean and SD stats for coefficients
+coeff_data <- Stat_OLR[grepl("^coeff", Stat_OLR$Variable), ]
+p_data <- Stat_OLR[grepl("^p_", Stat_OLR$Variable) & !(Stat_OLR$Variable %in% c("p_acc", "p_bias")), ]
+p_data$Significance <- cut(
+  p_data$Mean,
+  breaks = c(-Inf, 0.001, 0.01, 0.05, 0.1, Inf),
+  labels = c("***p < 0.001", "**p < 0.01", "*p < 0.05", "p < 0.1", "Not Significant"),
+  right = TRUE
+)
+coeff_sig <- bind_cols(coeff_data, Significance=p_data$Significance)
+view(coeff_sig)
+```
+
+```{r}
+coeff_labels <- c(
+  coeff_k32a = "Efficacy: Usage",
+  coeff_k32b = "Efficacy: Search",
+  coeff_k32c = "Efficacy: Privacy",
+  coeff_k32d = "Efficacy: Learning",
+  coeff_k48a = "Trust: Parliament",
+  coeff_k57  = "AI threat: Jobs",
+  coeff_ika  = "Age",
+  coeff_k1   = "Gender",
+  coeff_k4   = "Education Level",
+  coeff_1to2 = "Threshold: 1 to 2",
+  coeff_2to3 = "Threshold: 2 to 3",
+  coeff_3to4 = "Threshold: 3 to 4"
+)
+
+
+coeff_sig <- coeff_sig %>%
+  mutate(
+    Variable_original = Variable,
+    Variable = recode(Variable, !!!coeff_labels)
+  )
+
+coeff_sig$Variable <- factor(coeff_sig$Variable, levels = coeff_labels)
+
+
+
+
+
+coeff_sig <- coeff_sig %>%
+  mutate(
+    Variable_original = Variable,
+    Variable = recode(Variable, !!!coeff_labels)
+  )
+
+coeff_sig$Variable <- factor(coeff_sig$Variable, levels = rev(coeff_labels))
+str(coeff_sig$Variable)
+```
+
+
+
+```{r OLR Coeff SD}
+coeff_sig <- coeff_sig %>%
+  mutate(
+    # Standard Deviation
+    lower_ci = Mean - 2*SD,
+    upper_ci = Mean + 2*SD
+  )
+```
+
+
+
+```{r}
+stab_coeff <- ggplot(coeff_sig, aes(x = Mean, y = Variable, colour = Significance)) +
+  geom_point(size = 3) +
+  geom_errorbarh(aes(xmin = lower_ci, xmax = upper_ci), height = 0.2) +
+  labs(
+    title = "Mean Ordinal Linear Regression Logodds Coefficients",
+    subtitle = "2 x Standard Deviation Intervals over 1000 seed iterations",
+    x = "Mean Value",
+    y = "Coefficient",
+    caption = "Data from FSD3994 ISSP 2024: Digital Societies: Finnish Data"
+  ) +
+  scale_color_manual(values = paletteer::paletteer_d("yarrr::basel", n = 5))+
+  theme_minimal() +
+  theme(axis.text.x = element_text(hjust = 1, size = 8))+
+  theme(legend.position = "bottom")
+stab_coeff
+```
+
+
+```{r}
+library(ggplot2)
+library(dplyr)
+ggsave(
+  filename = "Fig_stab_coeff.png", 
+  plot = stab_coeff,
+  width = 16,           
+  height = 11,         
+  units = "cm",         
+  dpi = 300             
+)
+```
+
+
+```{r pvalue labels}
+
+p_labels <- c(
+  p_k32a = "Efficacy: Usage",
+  p_k32b = "Efficacy: Search",
+  p_k32c = "Efficacy: Privacy",
+  p_k32d = "Efficacy: Learning",
+  p_k48a = "Trust: Parliament",
+  p_k57 = "AI threat: Jobs",
+  p_ika = "Age",
+  p_k1 = "Gender",
+  p_k4 = "Education Level",
+  p_1to2 = "Threshold: 1 to 2",
+  p_2to3 = "Threshold: 2 to 3",
+  p_3to4 = "Threshold: 3 to 4"
+  ) 
+
+
+p_data <- p_data %>%
+  mutate(
+    Variable_original = Variable,
+    Variable = recode(Variable, !!!p_labels)
+  )
+
+p_data$Variable <- factor(p_data$Variable, levels = p_labels)
+str(p_data$Variable)
+
+
+```
+
+
+```{r pvalue stability, fig.height=6, fig.width=8}
+stab_pval <- ggplot(p_data, aes(x = Mean, y = Variable, colour = Significance)) +
+  geom_point(size = 3) +
+  geom_errorbarh(aes(xmin = Min, xmax = Max), height = 0.2) +
+  labs(
+    title = "OLR Coefficient Significance (p-values)",
+    subtitle = "P-value range with mean values over 1000 seed tests",
+    x = "Mean Value",
+    y = "Variable",
+    caption = "Data from FSD3994 ISSP 2024: Digital Societies: Finnish Data"
+  ) +
+  scale_color_manual(values = paletteer::paletteer_d("yarrr::basel", n = 5))+
+  theme_minimal() +
+  coord_flip() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, size = 8))+
+  theme(legend.position = "bottom")
+
+stab_pval
+
+
+```
+
+
+```{r}
+library(ggplot2)
+library(dplyr)
+ggsave(
+  filename = "Fig_stab_pval.png", 
+  plot = stab_pval,
+  width = 16,           
+  height = 11,         
+  units = "cm",         
+  dpi = 300             
+)
+```
+
+
+
+
+
+
+
